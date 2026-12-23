@@ -10,7 +10,7 @@
 <script>
 /* Chargeur : prend l'écran le plus récent auprès du socle, sinon celui d'origine. */
 (function () {
-  var SERVICE = 'http://127.0.0.1:8791', essais = 0;
+  var SERVICE = 'http://127.0.0.1:8791', ORIGINE = 'v050/', essais = 0;
   function monter(base, n) {
     window.REVENU = { base: base, n: n };
     fetch(base + 'page.html').then(function (r) { if (!r.ok) throw 0; return r.text(); }).then(function (t) {
@@ -19,12 +19,12 @@
       l.rel = 'stylesheet'; l.href = base + 'style.css';
       l.onload = function () { s.src = base + 'app.js'; document.body.appendChild(s); };
       document.head.appendChild(l);
-    }).catch(function () { if (base) monter('', 0); });
+    }).catch(function () { if (n) monter(ORIGINE, 0); });
   }
   (function demander() {
     fetch(SERVICE + '/paquet').then(function (r) { return r.json(); }).then(function (p) {
-      monter(p.n ? SERVICE + '/f/' + p.n + '/' : '', p.n);
-    }).catch(function () { if (++essais < 20) setTimeout(demander, 400); else monter('', 0); });
+      monter(p.n ? SERVICE + '/f/' + p.n + '/' : ORIGINE, p.n);
+    }).catch(function () { if (++essais < 20) setTimeout(demander, 400); else monter(ORIGINE, 0); });
   })();
 })();
 </script>

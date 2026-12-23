@@ -8,4 +8,4 @@ Le module ne contient aucune donnée personnelle. À la première ouverture, son
 
 Les icônes des applis ne sont pas dans le module : elles viennent aussi de cette machine.
 
-Police : Figtree (SIL OFL, voir `app/polices/OFL.txt`). Météo : Open-Meteo.
+Police : Figtree (SIL OFL, voir `app/v*/polices/OFL.txt`). Météo : Open-Meteo.

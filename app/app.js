@@ -3,7 +3,7 @@
    tout ce qui touche à la télé passe donc par le service. */
 (function () {
   'use strict';
-  const VERSION = '0.1.0';
+  const VERSION = '0.2.0';
   const SERVICE = 'http://127.0.0.1:8791';
   const MIN = 60000, H = 3600000, L = 1920;
   const $ = id => document.getElementById(id);
@@ -220,6 +220,7 @@
       'Configuration : ' + (config ? new Date(config.faite).getDate() + '/' + (new Date(config.faite).getMonth() + 1) + ' à ' + heure(config.faite) : 'aucune'),
       r && r.etat !== 'repos' ? 'Recherche du Mac : ' + r.etat + (r.message ? ' (' + r.message + ')' : '') : null,
       'PC : ' + etatPC() + (service && service.pc.flux ? ', Sunshine prêt' : ''),
+      service && service.gardien ? 'Gardien : ' + service.gardien : null,
       'Météo : ' + (meteo ? 'reçue' : erreurMeteo || 'en attente'),
       'Écran : ' + innerWidth + ' × ' + innerHeight
     ].filter(Boolean).join('\n');

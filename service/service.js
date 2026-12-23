@@ -9,7 +9,7 @@
   var os = require('os');
   var fs = require('fs');
 
-  var VERSION = '0.1.0';
+  var VERSION = '0.2.0';
   var PORT = 8791;
   var PORT_BORNE = 8790;
   var FICHIER = '/home/owner/share/revenu.json';
@@ -148,10 +148,93 @@
   function lancer(id, cb) {
     var connu = ((garde.config && garde.config.applis) || []).some(function (a) { return a.id === id; });
     if (!connu) return cb('appli absente de la configuration');
+    function issue(e) { if (!e) suivre(id); cb(e); }
     try {
-      tizen.application.launch(id, function () { cb(null); }, function (e) { parApi(id, e.name || e.message, cb); });
-    } catch (e) { parApi(id, e.name || e.message, cb); }
+      tizen.application.launch(id, function () { suivre(id); cb(null); }, function (e) { parApi(id, e.name || e.message, issue); });
+    } catch (e) { parApi(id, e.name || e.message, issue); }
   }
+
+  /* ---- Gardien : ramène Revenu quand l'appli lancée se ferme, et à l'allumage ----
+     L'écran de TizenBrew est fermé dès qu'une autre appli s'ouvre ; ce service, lui, continue. */
+  var TIZENBREW = 'xvvl3S1bvH.TizenBrewStandalone';
+  var CONFIG_TB = '/home/owner/share/tizenbrewConfig.json';
+  var PAS = 1500;
+  var gardien = { etat: 'au repos' };
+  var suivie = null, eteinte = false, dernier = Date.now();
+
+  function lire(chemin, cb) {
+    var fini = false;
+    function fin(x) { if (!fini) { fini = true; cb(x); } }
+    var r = http.get({ host: '127.0.0.1', port: 8001, path: '/api/v2/' + chemin, agent: false }, function (rep) {
+      var t = '';
+      rep.setEncoding('utf8');
+      rep.on('data', function (d) { t += d; });
+      rep.on('end', function () { try { fin(JSON.parse(t)); } catch (e) { fin(null); } });
+    });
+    r.setTimeout(3000, function () { r.abort(); });
+    r.on('error', function () { fin(null); });
+  }
+  function visible(id, cb) { lire('applications/' + encodeURIComponent(id), function (a) { cb(a ? !!a.visible : null); }); }
+
+  // Première appli de Revenu visible à l'écran, ou null.
+  function autreVisible(cb) {
+    var l = ((garde.config && garde.config.applis) || []).map(function (a) { return a.id; });
+    (function suite() {
+      if (!l.length) return cb(null);
+      var id = l.shift();
+      visible(id, function (v) { if (v) cb(id); else suite(); });
+    })();
+  }
+
+  function ramener(raison) {
+    function simple(e) {
+      try {
+        tizen.application.launch(TIZENBREW, function () { gardien.etat = raison + ', TizenBrew rouvert' + (e ? ' (' + e + ')' : ''); },
+          function (x) { gardien.etat = raison + ', échec : ' + (x.name || x.message); });
+      } catch (x) { gardien.etat = raison + ', échec : ' + (x.name || x.message); }
+    }
+    visible(TIZENBREW, function (v) {
+      if (v) { gardien.etat = 'au repos'; return; }
+      try {
+        var moi = JSON.parse(fs.readFileSync(CONFIG_TB, 'utf8')).modules.filter(function (m) { return /\/revenu(-tv)?$/i.test(m); })[0];
+        if (!moi) return simple('module introuvable');
+        var i = moi.indexOf('/');
+        // new Array : les tableaux littéraux du bac à sable ne sont pas ceux qu'attend l'API Tizen
+        var valeur = new Array(1), donnees = new Array(1);
+        valeur[0] = JSON.stringify({ moduleType: moi.slice(0, i), moduleName: moi.slice(i + 1), args: 'retour=1' });
+        donnees[0] = new tizen.ApplicationControlData('module', valeur);
+        tizen.application.launchAppControl(
+          new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/default', null, null, null, donnees), TIZENBREW,
+          function () { gardien.etat = raison + ', Revenu rouvert'; }, function (e) { simple(e.name || e.message); });
+      } catch (e) { simple(e.name || e.message); }
+    });
+  }
+
+  function suivre(id) { suivie = { id: id, vue: false, absences: 0, depuis: Date.now() }; gardien.etat = 'attend l\u2019ouverture'; }
+
+  function surveiller() {
+    var saut = Date.now() - dernier > 60000;      // la télé a dormi : le service était figé
+    dernier = Date.now();
+    function encore() { setTimeout(surveiller, PAS); }
+    lire('', function (t) {
+      if (!t || !t.device) return encore();
+      if (t.device.PowerState && t.device.PowerState !== 'on') { eteinte = true; suivie = null; return encore(); }
+      if (eteinte || saut) { eteinte = false; suivie = null; ramener('allumage'); return encore(); }
+      var s = suivie;
+      if (!s) return encore();
+      visible(s.id, function (v) {
+        if (s !== suivie || v === null) return encore();
+        if (v) { s.vue = true; s.absences = 0; gardien.etat = 'surveille'; return encore(); }
+        if (!s.vue) { if (Date.now() - s.depuis > 60000) { suivie = null; gardien.etat = 'appli jamais vue à l\u2019écran'; } return encore(); }
+        if (++s.absences < 2) return encore();
+        autreVisible(function (id) {
+          if (s === suivie) { if (id) suivre(id); else { suivie = null; ramener('appli quittée'); } }
+          encore();
+        });
+      });
+    });
+  }
+  surveiller();
 
   /* ---- Dialogue avec la page ---- */
   var serveur = http.createServer(function (q, s) {
@@ -164,7 +247,7 @@
     function issue(e) { dire({ ok: !e, erreur: e || null }); }
     if (q.method === 'GET' && u[0] === '/etat') {
       return sonder(function () {
-        dire({ version: VERSION, node: process.version, borne: garde.borne, config: garde.config, pc: pc, recherche: recherche });
+        dire({ version: VERSION, node: process.version, borne: garde.borne, config: garde.config, pc: pc, recherche: recherche, gardien: gardien.etat });
       });
     }
     if (q.method !== 'POST') { s.statusCode = 404; return s.end(); }

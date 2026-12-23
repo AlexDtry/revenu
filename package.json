@@ -1,7 +1,7 @@
 {
   "name": "revenu-tv",
-  "version": "0.2.0",
-  "description": "Un accueil pour la télé du salon : la soirée posée sur une lame d'acier.",
+  "version": "0.5.0",
+  "description": "Un accueil pour la télé du salon : tes applis devant une dune qui change de lumière avec l'heure.",
   "packageType": "app",
   "appName": "Revenu",
   "appPath": "app/index.html",

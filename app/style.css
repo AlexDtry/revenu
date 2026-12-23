@@ -1,85 +1,94 @@
-/* Chromium 63 : ni gap en flex, ni inset, ni clamp(). Seuls transform et opacity s'animent. */
-@font-face { font-family: Saira; font-weight: 600; src: url(polices/saira-600.woff) format("woff"); }
-@font-face { font-family: Saira; font-weight: 500; src: url(polices/saira-500.woff) format("woff"); }
+/* Chromium 63 : ni gap en flex, ni inset, ni backdrop-filter. Seuls transform et opacity s'animent. */
+@font-face { font-family: Figtree; font-weight: 400; src: url(polices/figtree-400.woff) format("woff"); }
+@font-face { font-family: Figtree; font-weight: 500; src: url(polices/figtree-500.woff) format("woff"); }
+@font-face { font-family: Figtree; font-weight: 600; src: url(polices/figtree-600.woff) format("woff"); }
 
-:root {
-  --calamine: #151311;   /* la croûte noire de l'acier brut */
-  --craie: #ece7de;
-  --craie-2: #a39c91;
-  --teinte: #c4bbae;     /* couleur de revenu à l'heure de fin */
-}
 * { margin: 0; padding: 0; box-sizing: border-box; }
-html, body { width: 100%; height: 100%; overflow: hidden; background: var(--calamine); }
-#scene {
-  position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden;
-  transform-origin: 0 0; color: var(--craie);
-  font: 500 38px/1.2 Saira, sans-serif;
-}
+html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0d16; }
+#scene { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; transform-origin: 0 0; color: #fff; font: 500 34px/1.25 Figtree, sans-serif; }
+#fond, #fond i, #voile { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+#fond i { background-size: cover; opacity: 0; transition: opacity 1.6s linear; }
+#fond i.vu { opacity: 1; }
+/* Le voile assombrit le paysage quand on descend dans les applis */
+#voile { background: rgba(8,10,18,.72); opacity: 0; will-change: opacity; transition: opacity .35s linear; }
+.bas #voile { opacity: 1; }
 
-/* ---- La roue : quoi ---- */
-#roue { position: absolute; left: 96px; top: 0; width: 1000px; height: 600px; }
-#roue div {
-  position: absolute; left: 0; top: 0; height: 200px; line-height: 200px;
-  font-size: 184px; font-weight: 600; letter-spacing: -.012em; white-space: nowrap;
-  transform-origin: 0 50%; will-change: transform, opacity;
-  transition: transform .2s cubic-bezier(.2, .7, .2, 1), opacity .2s linear;
-}
+#tout { position: absolute; left: 0; top: 0; width: 1920px; height: 1500px; will-change: transform; transition: transform .38s cubic-bezier(.22, .8, .24, 1); }
+header { transition: opacity .25s linear; text-shadow: 0 2px 22px rgba(10,12,24,.45); }
+.bas header { opacity: 0; }
+#horloge { position: absolute; left: 124px; top: 74px; font-size: 176px; line-height: 1; font-weight: 500; letter-spacing: -.035em; font-feature-settings: "tnum"; }
+#jour { position: absolute; left: 134px; top: 262px; font-size: 42px; }
+#infos { position: absolute; right: 130px; top: 96px; text-align: right; font-size: 42px; white-space: pre-line; }
 
-/* ---- La fin : quand ---- */
-#fin { position: absolute; left: 1184px; top: 188px; width: 640px; }
-#genre { font-size: 44px; color: var(--craie-2); }
-#heure-fin { font-size: 132px; line-height: 1.12; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
-#reste { font-size: 46px; color: var(--teinte); font-weight: 600; }
+.contenu header { opacity: 0; }
 
-/* ---- La lame ---- */
-#lame { position: absolute; left: 0; top: 612px; width: 1920px; height: 250px; overflow: hidden; }
-#acier, #brosse, #gravure { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
-#brosse {
-  background:
-    linear-gradient(180deg, rgba(255,255,255,.75) 0, rgba(255,255,255,.16) 3px, rgba(255,255,255,.05) 34%, rgba(0,0,0,.05) 60%, rgba(0,0,0,.34) 97%, rgba(0,0,0,.75) 100%),
-    url(brosse.png) 0 0 / 1920px 250px;
-}
-#gravure i { position: absolute; bottom: 0; width: 3px; background: currentColor; }
-#gravure b { position: absolute; bottom: 60px; width: 200px; margin-left: -100px; text-align: center; font-size: 50px; font-weight: 600; }
-#gravure u { position: absolute; top: 0; bottom: 0; width: 5px; margin-left: -2px; background: rgba(21,19,17,.85); box-shadow: 2px 0 0 rgba(255,255,255,.35); }
-.sombre { color: rgba(18,14,11,.84); text-shadow: 0 2px 0 rgba(255,255,255,.2); }
-.clair { color: rgba(255,250,240,.92); text-shadow: 0 -2px 0 rgba(0,0,0,.3); }
+/* ---- À la une : ce qui marche dans l'appli choisie ---- */
+#affiche, #affiche i { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+#affiche { opacity: 0; transition: opacity .5s linear; }
+.contenu #affiche { opacity: 1; }
+#affiche i { background-size: cover; background-position: 50% 20%; opacity: 0; transition: opacity .6s linear; }
+#affiche i.vu { opacity: 1; }
+#affiche::after { content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: linear-gradient(90deg, rgba(7,9,16,.92), rgba(7,9,16,.72) 30%, rgba(7,9,16,.3) 52%, rgba(7,9,16,0) 72%), linear-gradient(0deg, rgba(7,9,16,.8), rgba(7,9,16,0) 46%), linear-gradient(200deg, rgba(7,9,16,.62), rgba(7,9,16,0) 26%); }
+#une { text-shadow: 0 1px 14px rgba(0,0,0,.6); position: absolute; left: 130px; top: 0; width: 900px; height: 700px; opacity: 0; transition: opacity .3s linear; }
+.contenu #une { opacity: 1; }
+.bas #une, .bas #coin { opacity: 0 !important; }
+#rubrique { position: absolute; left: 0; top: 78px; font-size: 34px; font-weight: 600; color: rgba(255,255,255,.82); }
+#logo { position: absolute; left: 0; top: 150px; width: 640px; height: 250px; background-size: contain; background-repeat: no-repeat; background-position: 0 100%; font-size: 92px; line-height: 1; font-weight: 600; letter-spacing: -.02em; }
+#logo span { position: absolute; left: 0; bottom: 0; width: 860px; }
+#une h2 { position: absolute; left: 0; top: 426px; font-size: 46px; font-weight: 600; white-space: nowrap; }
+#fiche { position: absolute; left: 0; top: 490px; font-size: 36px; line-height: 1.35; white-space: pre-line; color: rgba(255,255,255,.9); }
+#une.court #fiche { top: 430px; }
+#note { position: absolute; left: 0; top: 610px; font-size: 32px; font-weight: 600; opacity: 0; transition: opacity .2s linear; }
+.haut #note { opacity: 1; }
+#note span { text-shadow: none; display: inline-block; padding: 14px 34px 16px; border-radius: 40px; background: #fff; color: #10131f; }
+#points { position: absolute; left: 0; top: 672px; }
+#points i { display: inline-block; width: 12px; height: 12px; margin-right: 14px; border-radius: 6px; background: rgba(255,255,255,.38); transition: transform .2s; }
+#points i.vu { background: #fff; transform: scale(1.35); }
+.haut #points { transform: translateY(56px); }
+#coin { position: absolute; right: 130px; top: 70px; text-align: right; opacity: 0; transition: opacity .3s linear; }
+.contenu #coin { opacity: 1; }
+#coin b { display: block; font-size: 56px; line-height: 1.15; font-weight: 600; }
+#coin span { display: block; font-size: 32px; white-space: pre-line; }
+.haut #etagere, .haut #grille { transform: translateY(300px); opacity: .0; }
+#etagere, #grille { transition: transform .35s cubic-bezier(.2, .8, .25, 1), opacity .25s linear; }
 
-/* Le curseur : une cale posée sur la lame, qu'on pousse à gauche ou à droite */
-#jeu { position: absolute; left: -1920px; top: 612px; width: 1920px; height: 250px; border-top: 12px solid #fffaf0; will-change: transform; transition: transform .18s cubic-bezier(.2, .7, .2, 1), opacity .2s linear; }
-#jeu i { position: absolute; right: -6px; top: -12px; bottom: 0; width: 12px; background: #fffaf0; box-shadow: 0 0 0 4px rgba(21,19,17,.5); }
-#jeu::before { content: ""; z-index: 1; position: absolute; right: -42px; top: -50px; width: 84px; height: 40px; background: #fffaf0; }
-#jeu::after {
-  content: ""; z-index: 1; position: absolute; right: -28px; top: -41px; width: 56px; height: 22px;
-  background:
-    linear-gradient(to bottom right, transparent 50%, #151311 51%) 0 0 / 16px 11px no-repeat,
-    linear-gradient(to top right, transparent 50%, #151311 51%) 0 11px / 16px 11px no-repeat,
-    linear-gradient(to bottom left, transparent 50%, #151311 51%) 40px 0 / 16px 11px no-repeat,
-    linear-gradient(to top left, transparent 50%, #151311 51%) 40px 11px / 16px 11px no-repeat;
-}
+/* ---- Veille : la dune, l'heure, la météo ---- */
+.veille header { opacity: 1; }
+.veille #affiche, .veille #une, .veille #coin, .veille #etagere, .veille #grille, .veille #avis { opacity: 0 !important; }
+#heures { position: absolute; left: 134px; top: 860px; width: 1652px; opacity: 0; transition: opacity .5s linear; }
+.veille #heures { opacity: 1; }
+#heures div { float: left; width: 206px; font-size: 32px; }
+#heures b { display: block; font-size: 54px; font-weight: 500; }
+#heures u { display: block; text-decoration: none; font-size: 28px; color: #bfe0ff; }
 
-#lever { position: absolute; top: 24px; white-space: nowrap; }
-#lever b { display: block; font-size: 54px; line-height: 1.1; font-weight: 600; }
-#lever span { display: block; font-size: 38px; }
+/* ---- Les tuiles ---- */
+#etagere { position: absolute; left: 80px; top: 734px; width: 1760px; height: 292px; border-radius: 44px; background: rgba(236,240,255,.24); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.2); }
+.bas #etagere { opacity: 0; }
+#grille { position: absolute; left: 130px; top: 776px; }
+.tuile { position: absolute; width: 300px; height: 180px; will-change: transform; transition: transform .22s cubic-bezier(.2, .8, .25, 1); }
+.tuile .carte { position: absolute; left: 0; top: 0; width: 300px; height: 180px; border-radius: 26px; overflow: hidden; background: #39415a; background-size: cover; background-position: center; }
+.tuile .carte::after { content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: 26px; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.13); }
+.tuile .carte span { position: absolute; left: 0; right: 0; top: 66px; text-align: center; font-size: 38px; font-weight: 600; }
+.tuile svg { position: absolute; left: 90px; top: 30px; width: 120px; height: 120px; fill: none; stroke: #fff; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.tuile .ombre { position: absolute; left: 12px; top: 12px; width: 276px; height: 160px; border-radius: 24px; box-shadow: 0 22px 40px 6px rgba(0,0,0,.55); opacity: 0; transition: opacity .22s linear; }
+.tuile .reflet { position: absolute; left: -90px; top: -150px; width: 480px; height: 260px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255,255,255,.3), rgba(255,255,255,0)); opacity: 0; transform: translate(-60px, -30px); transition: opacity .22s linear, transform .5s cubic-bezier(.2, .8, .25, 1); }
+.tuile b { position: absolute; left: -40px; right: -40px; top: 190px; text-align: center; font-size: 28px; font-weight: 600; white-space: nowrap; opacity: 0; transition: opacity .16s linear; text-shadow: 0 1px 10px rgba(0,0,0,.55); }
+.tuile.vise { z-index: 2; }
+.tuile.vise .ombre, .tuile.vise .reflet, .tuile.vise b { opacity: 1; }
+.tuile.vise .reflet { transform: none; }
+#scene.part #tout { opacity: 0; transition: opacity .3s linear .12s, transform .38s; }
 
-/* ---- Dehors, aux mêmes heures ---- */
-#temps { position: absolute; left: 0; top: 874px; width: 1920px; height: 60px; color: var(--craie-2); }
-#temps b { position: absolute; width: 160px; margin-left: -80px; text-align: center; font-weight: 500; font-size: 38px; }
-#temps i { position: absolute; top: 50px; background: #6ba3bd; }
-#temps u { position: absolute; top: 40px; width: 140px; margin-left: -152px; text-align: right; text-decoration: none; font-size: 32px; line-height: 1; color: #6ba3bd; }
+#avis { position: absolute; left: 0; width: 1920px; top: 616px; text-align: center; opacity: 0; transition: opacity .2s linear; }
+#avis.vu { opacity: 1; }
+#avis span { display: inline-block; padding: 16px 40px 18px; border-radius: 40px; background: rgba(12,15,26,.82); }
+.bas #avis { top: 48px; }
 
-#maintenant, #note { position: absolute; top: 944px; line-height: 96px; font-size: 40px; white-space: nowrap; }
-#maintenant { left: 92px; }
-#horloge { font-size: 92px; font-weight: 600; letter-spacing: -.01em; margin-right: 32px; }
-#jour { color: var(--craie-2); }
-#note { right: 96px; top: 962px; color: var(--craie-2); }
-#note.vif { color: var(--craie); }
-
-/* Départ : tout s'efface sauf le nom choisi */
-.part #fin, .part #temps, .part #jeu, .part #note { opacity: 0; transition: opacity .25s linear; }
-.sans-duree #jeu { opacity: 0; }
-
-/* Réglages : un relevé lisible, à photographier si besoin */
-#fin.releve { top: 96px; }
-#fin.releve #heure-fin { font-size: 38px; line-height: 1.42; font-weight: 500; letter-spacing: 0; white-space: pre-line; margin: 12px 0; }
-#fin.phrase #heure-fin { font-size: 92px; }
+/* ---- Réglages ---- */
+#panneau { position: absolute; right: 60px; top: 60px; width: 860px; height: 960px; padding: 64px; border-radius: 48px; background: #171b29; opacity: 0; transform: translateX(120px); transition: opacity .2s linear, transform .3s cubic-bezier(.2, .8, .25, 1); }
+.reglages #panneau { opacity: 1; transform: none; }
+.reglages #voile { opacity: 1; }
+#panneau h1 { font-size: 56px; font-weight: 600; margin-bottom: 30px; }
+#panneau p { white-space: pre-line; font-size: 32px; line-height: 1.5; color: #c3c9dc; }
+#choix { position: absolute; left: 48px; right: 48px; bottom: 48px; }
+#choix div { height: 92px; line-height: 90px; margin-top: 14px; padding: 0 36px; border-radius: 24px; background: #262c3f; font-size: 36px; }
+#choix div.vise { background: #fff; color: #171b29; font-weight: 600; }

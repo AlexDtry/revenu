@@ -1,25 +1,19 @@
-/* Revenu — deux axes : haut/bas choisit quoi, gauche/droite choisit combien de temps.
+/* Revenu — l'accueil de la télé : tes applis, devant une dune éclairée à l'heure qu'il est.
    La page tourne sur http://127.0.0.1:8081 (TizenBrew) ; l'objet tizen n'y existe pas,
    tout ce qui touche à la télé passe donc par le service. */
 (function () {
   'use strict';
-  const VERSION = '0.2.0';
+  const VERSION = '0.5.0', PAQUET = window.REVENU || { base: '', n: 0 };
   const SERVICE = 'http://127.0.0.1:8791';
-  const MIN = 60000, H = 3600000, L = 1920;
+  const MIN = 60000, H = 3600000, COL = 5, PASX = 340, PASY = 270;
   const $ = id => document.getElementById(id);
   const scene = $('scene');
 
-  /* Couleurs de revenu : film d'oxyde de 0 à 60 nm sur l'acier, calculé par interférence. */
-  const OXYDE = ['c9c5bf', 'c4bbae', 'bead95', 'b59775', 'a77953', '915242', '6f2751', '38216a', '00497f', '006c8f', '008699', '539aa0', '77a7a3']
-    .map(h => [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)));
-  // heures de sommeil restantes -> épaisseur du film (nm)
-  const REVENU = [[10, 0], [9, 8], [8, 16], [7, 22], [6, 28], [5, 34], [4, 40], [3, 48], [0, 60]];
-
   let config = null, service = null, meteo = null, erreurMeteo = '';
-  let choix = 0, items = [], durees = {}, lignes = [];
+  let choix = 0, items = [], tuiles = [];
   let action = null;         // réveil en cours
   let message = '', messageT = 0;
-  let axe = null;
+  let panneau = -1;          // ligne visée dans les réglages, -1 si fermé
 
   try { config = JSON.parse(localStorage.revenuConfig); } catch (e) { /* première fois */ }
 
@@ -27,196 +21,146 @@
   const deux = n => (n < 10 ? '0' : '') + n;
   const heure = t => { const d = new Date(t); return d.getHours() + ' h ' + deux(d.getMinutes()); };
   const heureCourte = t => new Date(t).getMinutes() ? heure(t) : new Date(t).getHours() + ' h';
-  const duree = ms => { const m = Math.round(ms / MIN); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + deux(m % 60) : ''); };
   const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
   const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
   const date = t => { const d = new Date(t); return JOURS[d.getDay()] + ' ' + (d.getDate() === 1 ? '1er' : d.getDate()) + ' ' + MOIS[d.getMonth()]; };
+  const minuit = t => new Date(t).setHours(0, 0, 0, 0);
 
-  /* ---- L'axe du temps : de maintenant au réveil ---- */
-  function calculerAxe() {
-    const t0 = Date.now(), r = config ? config.rythme : { preparation_min: 60, lever_libre: '10:00' };
-    const hm = r.lever_libre.split(':').map(Number), libre = new Date(t0);
-    libre.setHours(hm[0], hm[1], 0, 0);
-    if (libre <= t0) libre.setDate(libre.getDate() + 1);
-    const cours = (config && config.cours || []).find(c => c.d > t0) || null;
-    let lever = +libre, prochain = null;
-    if (cours && cours.d - r.preparation_min * MIN <= lever) {
-      prochain = cours;
-      lever = Math.max(cours.d - r.preparation_min * MIN, t0);
-      if (lever - t0 < 10 * MIN) lever = cours.d;
-    }
-    const t1 = prochain ? Math.max(prochain.d, lever) + 20 * MIN : lever + 40 * MIN;
-    const nuit = new Date(t0); nuit.setHours(3, 30, 0, 0); if (nuit < t0) nuit.setDate(nuit.getDate() + 1);
-    axe = { t0, t1, lever, prochain, suivant: prochain ? null : cours, nuit: +nuit < lever, x: t => (t - t0) / (t1 - t0) * L };
-  }
-  function nm(t) {
-    if (t >= axe.lever) return 0;
-    let h = (axe.lever - t) / H;
-    if (!axe.nuit) h *= 4;                    // en journée, la chauffe se joue sur les deux dernières heures
-    if (h >= 10) return 0;
-    for (let i = 1; i < REVENU.length; i++) if (h >= REVENU[i][0]) {
-      const a = REVENU[i - 1], b = REVENU[i];
-      return a[1] + (a[0] - h) / (a[0] - b[0]) * (b[1] - a[1]);
-    }
-    return 60;
-  }
-  function rvb(t) {
-    const e = nm(t) / 5, i = Math.min(Math.floor(e), OXYDE.length - 2), f = e - i;
-    return OXYDE[i].map((v, k) => Math.round(v + (OXYDE[i + 1][k] - v) * f));
-  }
-  const css = c => 'rgb(' + c.join() + ')';
-  const encre = t => { const c = rvb(t); return c[0] * .3 + c[1] * .59 + c[2] * .11 > 112 ? 'sombre' : 'clair'; };
-  // La même teinte, éclaircie pour rester lisible sur la calamine.
-  const lisible = c => { const l = c[0] * .3 + c[1] * .59 + c[2] * .11, k = Math.max(0, (165 - l) / (255 - l)); return css(c.map(v => Math.round(v + (255 - v) * k))); };
-
-  /* ---- Dessin ---- */
-  function el(parent, nom, style, texte, classe) {
+  function el(parent, nom, classe, texte) {
     const e = document.createElement(nom);
-    Object.assign(e.style, style);
-    if (texte != null) e.textContent = texte;
     if (classe) e.className = classe;
+    if (texte != null) e.textContent = texte;
     parent.appendChild(e);
     return e;
   }
 
-  function dessinerLame() {
-    calculerAxe();
-    const { t0, t1, lever, prochain, suivant, x } = axe, stops = [];
-    for (let i = 0; i <= 60; i++) {
-      const t = t0 + (t1 - t0) * i / 60;
-      if (t < lever) stops.push(css(rvb(t)) + ' ' + x(t).toFixed(0) + 'px');
-    }
-    stops.push(css(rvb(lever - 1)) + ' ' + x(lever).toFixed(0) + 'px', css(OXYDE[0]) + ' ' + x(lever).toFixed(0) + 'px', css(OXYDE[0]) + ' ' + L + 'px');
-    $('acier').style.background = 'linear-gradient(90deg,' + stops.join() + ')';
-
-    const g = $('gravure'), pxh = x(t0 + H);
-    g.textContent = '';
-    const pas = pxh > 420 ? 5 : pxh > 130 ? 10 : 30, num = pxh > 135 ? 1 : pxh > 60 ? 2 : 3;
-    for (let t = Math.ceil(t0 / (pas * MIN)) * pas * MIN; t < t1; t += pas * MIN) {
-      const d = new Date(t), m = d.getMinutes(), px = x(t);
-      el(g, 'i', { left: px - 1.5 + 'px', height: (m ? m % 30 ? 20 : 34 : 54) + 'px' }, null, encre(t));
-      if (!m && d.getHours() % num === 0 && px > 70 && px < L - 70 && Math.abs(px - x(lever)) > 66)
-        el(g, 'b', { left: px + 'px' }, d.getHours() === 0 ? 'minuit' : d.getHours() === 12 ? 'midi' : d.getHours() + ' h', encre(t));
-    }
-    el(g, 'u', { left: x(lever) + 'px' });
-
-    $('horloge').textContent = heure(t0);
-    // Le repère du lever se grave avant l'encoche, ou après si la place manque.
-    const lv = $('lever'), apres = x(lever) < 900;
-    lv.style.left = apres ? x(lever) + 28 + 'px' : 'auto';
-    lv.style.right = apres ? 'auto' : L - x(lever) + 24 + 'px';
-    lv.style.textAlign = apres ? 'left' : 'right';
-    lv.className = apres ? 'sombre' : encre(lever - H * .6);
-    lv.children[0].textContent = (axe.nuit ? 'Lever ' : 'Départ ') + heureCourte(lever);
-    lv.children[1].textContent = prochain
-      ? prochain.titre + (prochain.detail ? ' · ' + prochain.detail : '') + ', ' + heureCourte(prochain.d)
-      : axe.nuit ? 'pas de cours' : '';
-
-    $('jour').textContent = date(t0);
-    dessinerTemps(num);
-    dessinerFin();
-  }
-
-  function dessinerTemps(num) {
-    const c = $('temps');
-    c.textContent = '';
-    if (!meteo) return;
-    const { t0, t1, x } = axe;
-    let sec = true;
-    meteo.time.forEach((s, i) => {
-      const t = s * 1000, px = x(t), pluie = meteo.precipitation[i];
-      if (t < t0 - H || t > t1) return;
-      // précipitations de l'heure écoulée : elles se posent avant le repère
-      if (pluie >= .1) {
-        const a = Math.max(0, x(t - H)), b = Math.min(L, px), h = Math.min(26, 5 + pluie * 7);
-        if (b > a) el(c, 'i', { left: a + 'px', width: b - a + 'px', height: h + 'px' });
-        if (sec && a > 150) el(c, 'u', { left: a + 'px' }, 'pluie');
-        sec = false;
-      } else sec = true;
-      if (new Date(t).getHours() % num === 0 && px > 60 && px < L - 60)
-        el(c, 'b', { left: px + 'px' }, Math.round(meteo.temperature_2m[i]) + '°');
+  /* ---- Le paysage suit le soleil ---- */
+  let lumiere = '';
+  function eclairer() {
+    const t = Date.now();
+    let lever = new Date(t).setHours(7, 30, 0, 0), coucher = new Date(t).setHours(19, 30, 0, 0);
+    if (meteo && meteo.daily) meteo.daily.sunrise.forEach((s, i) => {
+      if (minuit(s * 1000) === minuit(t)) { lever = s * 1000; coucher = meteo.daily.sunset[i] * 1000; }
     });
+    const l = t < lever - 40 * MIN || t > coucher + 45 * MIN ? 'nuit' : t < lever + 70 * MIN ? 'aube' : t < coucher - 60 * MIN ? 'jour' : 'soir';
+    if (l === lumiere) return;
+    lumiere = l;
+    const im = new Image();
+    im.onload = () => {
+      if (l !== lumiere) return;
+      const i = el($('fond'), 'i');
+      i.style.backgroundImage = 'url(' + PAQUET.base + 'fonds/' + l + '.jpg)';
+      i.offsetWidth;                                    // force le départ du fondu
+      i.className = 'vu';
+      setTimeout(() => { while ($('fond').children.length > 1) $('fond').removeChild($('fond').firstChild); }, 2000);
+    };
+    im.src = PAQUET.base + 'fonds/' + l + '.jpg';
   }
 
-  /* ---- La roue ---- */
-  const POSES = { '-2': [-14, .27, .34], '-1': [66, .38, .62], '0': [212, 1, 1], '1': [358, .38, .62], '2': [438, .27, .34] };
-  function construireRoue() {
+  /* ---- Heure, météo, cours ---- */
+  function dessinerTete() {
+    const t = Date.now(), d = new Date(t), l = [];
+    $('horloge').textContent = d.getHours() + ':' + deux(d.getMinutes());
+    $('jour').textContent = date(t);
+    if (meteo) {
+      const h = meteo.hourly, i = Math.max(0, h.time.findIndex(s => s * 1000 > t) - 1);
+      const p = h.precipitation;                        // cumul de l'heure écoulée
+      let ciel = '';
+      if (p[i + 1] >= .1) ciel = 'il pleut';
+      else for (let k = i + 2; k < i + 13 && !ciel; k++) if (p[k] >= .1) ciel = 'pluie vers ' + new Date(h.time[k - 1] * 1000).getHours() + ' h';
+      l.push(Math.round(h.temperature_2m[i]) + '°' + (ciel ? ', ' + ciel : ''));
+    }
+    const c = (config && config.cours || []).find(x => x.d > t);
+    if (c && c.d - t < 36 * H) {
+      l.push(c.titre + (minuit(c.d) === minuit(t) ? ' à ' : ' demain à ') + heureCourte(c.d) + (c.lieu ? ', ' + c.lieu : ''));
+    }
+    $('infos').textContent = l.join('\n');
+    $('coin').children[0].textContent = $('horloge').textContent;
+    $('coin').children[1].textContent = l.join('\n');
+    $('heures').textContent = '';
+    if (meteo) {
+      const h = meteo.hourly, i = h.time.findIndex(s => s * 1000 > t);
+      for (let k = i; i >= 0 && k < i + 8 && k < h.time.length; k++) {
+        const e = el($('heures'), 'div', '', new Date(h.time[k] * 1000).getHours() + ' h');
+        el(e, 'b', '', Math.round(h.temperature_2m[k]) + '°');
+        if (h.precipitation[k + 1] >= .1) el(e, 'u', '', 'pluie');
+      }
+    }
+    eclairer();
+  }
+
+  /* ---- Les tuiles ---- */
+  const TRAITS = {
+    pc: ['#5b6cf0', '#2b2f8f', '<rect x="14" y="20" width="92" height="60" rx="8"/><path d="M60 80v20M38 102h44"/>'],
+    reglages: ['#8d93a5', '#4b5061', '<path d="M16 34h48M88 34h16M16 60h14M54 60h50M16 86h42M82 86h22"/><circle cx="76" cy="34" r="11"/><circle cx="42" cy="60" r="11"/><circle cx="70" cy="86" r="11"/>'],
+    'org.tizen.browser': ['#35b6e8', '#1261b8', '<circle cx="60" cy="60" r="44"/><path d="M16 60h88M60 16c-32 26-32 62 0 88M60 16c32 26 32 62 0 88"/>']
+  };
+  function construire() {
     const garde = items.length > 1 && items[choix].nom;   // la toute première configuration ramène en tête
     items = config ? config.applis.slice() : [];
-    if (config && config.pc) {
-      const i = items.findIndex(a => a.flux);
-      items.splice(i < 0 ? items.length : i + 1, 0, { nom: 'Le PC', sorte: 'pc' });
-    }
+    if (config && config.pc) items.push({ nom: 'PC', sorte: 'pc' });
     items.push({ nom: 'Réglages', sorte: 'reglages' });
-    const souvenir = garde || localStorage.revenuDernier;
-    choix = Math.max(0, items.findIndex(a => a.nom === souvenir));
-    $('roue').textContent = '';
-    lignes = items.map(a => { const e = el($('roue'), 'div', {}, a.nom); e.setAttribute('role', 'option'); return e; });
-    placerRoue();
-  }
-  function placerRoue() {
-    lignes.forEach((e, i) => {
-      const d = i - choix, p = POSES[Math.max(-2, Math.min(2, d))], vu = Math.abs(d) <= 2;
-      e.style.transform = 'translateY(' + (vu ? p[0] : p[0] + (d < 0 ? -60 : 60)) + 'px) scale(' + p[1] + ')';
-      e.style.opacity = vu ? p[2] : 0;
-      e.setAttribute('aria-selected', d === 0);
+    choix = Math.max(0, items.findIndex(a => a.nom === (garde || localStorage.revenuDernier)));
+    $('grille').textContent = '';
+    tuiles = items.map(a => {
+      const e = el($('grille'), 'div', 'tuile'), t = TRAITS[a.sorte || a.id];
+      e.setAttribute('role', 'option');
+      el(e, 'div', 'ombre');
+      const c = el(e, 'div', 'carte');
+      if (config && (config.icones || []).indexOf(a.id) >= 0) c.style.backgroundImage = 'url("' + SERVICE + '/icone?' + encodeURIComponent(a.id) + '&' + config.faite + '")';
+      else if (t) {
+        c.style.background = 'linear-gradient(160deg,' + t[0] + ',' + t[1] + ')';
+        c.innerHTML = '<svg viewBox="0 0 120 120">' + t[2] + '</svg>';
+      } else el(c, 'span', '', a.nom);
+      el(c, 'div', 'reflet');
+      el(e, 'b', '', a.nom);
+      return e;
     });
+    placer();
+  }
+  function placer(pousse) {
+    const rang = Math.floor(choix / COL), p = pousse || [0, 0];
+    tuiles.forEach((e, i) => {
+      const vise = i === choix;
+      e.style.transform = 'translate(' + (i % COL * PASX + (vise ? p[0] : 0)) + 'px,' + (Math.floor(i / COL) * PASY + (vise ? p[1] : 0)) + 'px) scale(' + (vise ? 1.14 : 1) + ')';
+      e.classList.toggle('vise', vise);
+      e.setAttribute('aria-selected', vise);
+    });
+    const n = Math.ceil(items.length / COL);
+    scene.classList.toggle('bas', rang > 0);
+    // première rangée : l'étagère en bas ; ensuite, la grille monte et se centre
+    $('tout').style.transform = 'translateY(' + (rang ? -(776 - (1080 - (n * PASY - 90)) / 2) : 0) + 'px)';
+    dessinerAvis();
+    dessinerUne();
   }
 
-  /* ---- La fin ---- */
-  const dureeDe = a => durees[a.nom] || a.minutes;
-  function dire(genre, grand, petit, teinte, classe) {
-    $('genre').textContent = genre;
-    $('heure-fin').textContent = grand;
-    $('reste').textContent = petit;
-    scene.style.setProperty('--teinte', teinte || 'var(--craie-2)');
-    $('fin').className = classe || '';
-    scene.classList.toggle('sans-duree', classe === 'phrase' || classe === 'releve');
-  }
-  function etatPC() {
-    if (!service) return 'inconnu';
-    return service.pc.etat;
-  }
-  function dessinerFin() {
-    const a = items[choix];
-    if (!a) return;
-    const pc = etatPC();
-    if (action) {
-      const s = Math.round((Date.now() - action.depuis) / 1000);
-      dire(action.titre, s + ' s', action.phrase, null, 'phrase');
-    } else if (a.sorte === 'pc') {
-      dire('En ce moment', pc === 'allumé' ? 'Allumé' : pc === 'absent' ? 'Endormi' : 'Pas de nouvelles',
-        pc === 'allumé' ? (service.pc.flux ? 'Prêt pour Moonlight' : 'Sunshine ne répond pas') : pc === 'absent' ? 'OK pour le réveiller' : 'Le service ne répond pas encore', null, 'phrase');
-    } else if (a.sorte === 'reglages') {
-      dire('', releve(), config ? 'OK pour rechercher le Mac' : 'Lance la borne, puis OK', null, 'releve');
-    } else {
-      const fin = axe.t0 + dureeDe(a) * MIN, reste = axe.lever - fin;
-      dire(a.genre + ' de ' + duree(dureeDe(a) * MIN) + ', jusqu\u2019à', heure(fin),
-        reste > 10 * H ? 'Lever à ' + heureCourte(axe.lever) : reste > 0 ? duree(reste) + (axe.nuit ? ' de sommeil ensuite' : ' avant de partir') : axe.nuit ? 'Tu verras le réveil sonner' : 'Tu seras en retard',
-        lisible(rvb(Math.min(fin, axe.lever - 1))));
-      $('jeu').style.transform = 'translateX(' + Math.min(L + 20, axe.x(fin)) + 'px)';
-    }
-    dessinerNote();
-  }
-  function dessinerNote() {
-    const n = $('note'), a = items[choix];
+  /* ---- Avis : une phrase, seulement quand elle sert ---- */
+  const etatPC = () => service ? service.pc.etat : 'inconnu';
+  function dessinerAvis() {
+    const a = items[choix], pc = etatPC();
     let t = '';
-    if (Date.now() < messageT) t = message;
-    else if (action) t = '';
-    else if (a.flux && etatPC() === 'absent') t = 'Le PC dort. OK le réveille, puis ouvre Moonlight.';
-    else if (a.flux && etatPC() === 'allumé' && !service.pc.flux) t = 'Le PC est allumé, mais Sunshine ne répond pas.';
-    n.className = t ? 'vif' : '';
-    if (!t && config) t = axe.prochain ? 'cours ' + (axe.prochain.lieu ? 'en ' + axe.prochain.lieu : 'à ' + heureCourte(axe.prochain.d))
-      : axe.suivant ? 'prochain cours ' + date(axe.suivant.d) + ', ' + heureCourte(axe.suivant.d)
-      : 'aucun cours au calendrier';
-    n.textContent = t;
+    if (action) t = action.titre + ', ' + Math.round((Date.now() - action.depuis) / 1000) + ' s. Retour pour annuler.';
+    else if (Date.now() < messageT) t = message;
+    else if (!config) t = 'Je cherche ta configuration sur le Mac.';
+    else if (a.flux && pc === 'absent') t = 'Le PC dort. OK le réveille, puis ouvre Moonlight.';
+    else if (a.flux && pc === 'allumé' && !service.pc.flux) t = 'Le PC est allumé, mais Sunshine ne répond pas.';
+    else if (a.sorte === 'pc') t = pc === 'allumé' ? 'Le PC est allumé.' : pc === 'absent' ? 'Le PC dort. OK pour le réveiller.' : 'Je n\u2019ai pas encore de nouvelles du PC.';
+    if (t) $('avis').firstElementChild.textContent = t;
+    $('avis').className = t && panneau < 0 ? 'vu' : '';
+    if (panneau >= 0) dessinerPanneau();
   }
-  function signaler(t, s) { message = t; messageT = Date.now() + (s || 8) * 1000; dessinerFin(); }
+  function signaler(t, s) { message = t; messageT = Date.now() + (s || 8) * 1000; dessinerAvis(); }
+
+  /* ---- Réglages ---- */
+  const REGLAGES = [
+    ['Rechercher le Mac', () => appeler('/chercher', true).then(relever, () => signaler('Le service ne répond pas.'))],
+    ['Ouvrir le menu de TizenBrew', () => history.back()]
+  ];
   function releve() {
     const r = service && service.recherche;
     return [
       'Page ' + VERSION + ', service ' + (service ? service.version + ' (Node ' + service.node.slice(1) + ')' : 'absent'),
-      service && service.version !== VERSION ? 'Service ancien : débranche la télé 10 s' : null,
+      service && service.paquet ? 'Mises à jour : ' + service.paquet.message + (PAQUET.n ? ', du ' + new Date(PAQUET.n).getDate() + '/' + (new Date(PAQUET.n).getMonth() + 1) + ' à ' + heure(PAQUET.n) : '') : null,
       'Configuration : ' + (config ? new Date(config.faite).getDate() + '/' + (new Date(config.faite).getMonth() + 1) + ' à ' + heure(config.faite) : 'aucune'),
       r && r.etat !== 'repos' ? 'Recherche du Mac : ' + r.etat + (r.message ? ' (' + r.message + ')' : '') : null,
       'PC : ' + etatPC() + (service && service.pc.flux ? ', Sunshine prêt' : ''),
@@ -225,47 +169,172 @@
       'Écran : ' + innerWidth + ' × ' + innerHeight
     ].filter(Boolean).join('\n');
   }
+  function dessinerPanneau() {
+    const p = $('panneau');
+    p.children[0].textContent = 'Réglages';
+    p.children[1].textContent = releve();
+    $('choix').textContent = '';
+    REGLAGES.forEach((r, i) => el($('choix'), 'div', i === panneau ? 'vise' : '', r[0]));
+  }
+  function ouvrirPanneau(n) {
+    panneau = n;
+    scene.classList.toggle('reglages', n >= 0);
+    dessinerAvis();
+  }
+
+  /* ---- À la une : ce qui marche en ce moment dans l'appli choisie ----
+     Catalogues au protocole public des extensions Stremio, titres français de Wikidata. */
+  const CAT = 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/catalog/', CINE = 'https://v3-cinemeta.strem.io/catalog/';
+  const paire = (b, i) => [b + 'movie/' + i + '.json', b + 'series/' + i + '.json'];
+  const SOURCES = {
+    '3201907018807': ['Populaire sur Netflix', paire(CAT, 'nfx')],
+    '3201512006785': ['Populaire sur Prime Video', paire(CAT, 'amp')],
+    '3201901017640': ['Populaire sur Disney+', paire(CAT, 'dnp')],
+    '3202010022094': ['Populaire sur Canal+', paire(CAT, 'cpd')],
+    '111299001912': ['Bandes-annonces du moment', [CINE + 'movie/top.json'], true]
+  };
+  const GENRES = { Action: 'Action', Adventure: 'Aventure', Animation: 'Animation', Biography: 'Biographie', Comedy: 'Comédie', Crime: 'Policier', Documentary: 'Documentaire', Drama: 'Drame', Family: 'Famille', Fantasy: 'Fantastique', History: 'Histoire', Horror: 'Horreur', Music: 'Musique', Musical: 'Comédie musicale', Mystery: 'Mystère', Romance: 'Romance', 'Sci-Fi': 'Science-fiction', Sport: 'Sport', Thriller: 'Thriller', War: 'Guerre', Western: 'Western' };
+  let une = {}, rangUne = {}, haut = false, montree = '', tour = 0;
+  try { une = JSON.parse(localStorage.revenuUne).s; } catch (e) { /* première fois */ }
+
+  const json = u => fetch(u).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  function chargerUne() {
+    try { if (Date.now() - JSON.parse(localStorage.revenuUne).t < 6 * H) return; } catch (e) { /* rien en réserve */ }
+    const neuf = {};
+    Promise.all(Object.keys(SOURCES).map(id => Promise.all(SOURCES[id][1].map(json)).then(rs => {
+      const l = [], vus = {}, an = new Date().getFullYear();
+      const listes = rs.map(r => r.metas.filter(m => m.background && m.logo && (!SOURCES[id][2] || m.trailers && m.trailers.length && parseInt(m.year, 10) >= an - 1)));
+      for (let i = 0; l.length < 6 && i < 12; i++) listes.forEach(x => {
+        const m = x[i];
+        if (!m || vus[m.id] || l.length >= 6) return;
+        vus[m.id] = 1;
+        l.push({ id: m.id, nom: m.name, fond: m.background, logo: m.logo, note: +m.imdbRating || 0, min: parseInt(m.runtime, 10) || 0, serie: m.type === 'series',
+          genres: (m.genres || []).map(g => GENRES[g]).filter(Boolean).slice(0, 2), video: m.trailers && m.trailers[0] && m.trailers[0].source });
+      });
+      if (l.length) neuf[id] = l;
+    }).catch(() => {}))).then(() => {
+      const tous = [].concat.apply([], Object.keys(neuf).map(k => neuf[k]));
+      if (!tous.length) return;
+      const q = 'SELECT ?t ?iLabel ?iDescription WHERE { VALUES ?t {' + tous.map(m => '"' + m.id + '"').join(' ') + '} ?i wdt:P345 ?t. SERVICE wikibase:label { bd:serviceParam wikibase:language "fr". } }';
+      return json('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(q)).then(r => {
+        const fr = {};
+        r.results.bindings.forEach(b => { fr[b.t.value] = b; });
+        tous.forEach(m => {
+          const b = fr[m.id];
+          if (!b) return;
+          if (!/^Q\d+$/.test(b.iLabel.value)) m.titre = b.iLabel.value;
+          if (b.iDescription) m.mots = b.iDescription.value.replace(/\.$/, '');
+        });
+      }, () => {}).then(() => {
+        une = neuf;
+        localStorage.revenuUne = JSON.stringify({ t: Date.now(), s: neuf });
+        dessinerUne();
+      });
+    });
+  }
+
+  const uneDe = a => a && a.id && une[a.id] || null;
+  const simple = s => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  function dessinerUne(sens) {
+    const a = items[choix], l = Math.floor(choix / COL) === 0 ? uneDe(a) : null;
+    if (Math.floor(choix / COL) > 0) return;            // plus bas, le fond reste, assombri
+    if (!l) { haut = false; montree = ''; scene.classList.remove('contenu', 'haut'); return; }
+    if (sens) rangUne[a.id] = ((rangUne[a.id] || 0) + sens + l.length) % l.length;
+    const n = rangUne[a.id] || 0, m = l[n], cle = a.id + n;
+    scene.classList.toggle('haut', haut);
+    $('note').innerHTML = '';
+    el($('note'), 'span', '', a.id === '111299001912' ? 'OK pour voir la bande-annonce' : 'OK pour ouvrir ' + a.nom);
+    if (cle === montree) return scene.classList.add('contenu');
+    montree = cle;
+    // Le fond et le logo d'abord : rien ne change à l'écran tant qu'ils ne sont pas là.
+    const fond = new Image(), logo = new Image();
+    let reste = 2, sansLogo = false;
+    const pret = () => {
+      if (--reste || montree !== cle) return;
+      const i = el($('affiche'), 'i');
+      i.style.backgroundImage = 'url("' + m.fond + '")';
+      i.offsetWidth;
+      i.className = 'vu';
+      setTimeout(() => { while ($('affiche').children.length > 1 && $('affiche').lastChild === i) $('affiche').removeChild($('affiche').firstChild); }, 700);
+      $('rubrique').textContent = SOURCES[a.id][0];
+      $('logo').textContent = '';
+      $('logo').style.backgroundImage = sansLogo ? 'none' : 'url("' + m.logo + '")';
+      if (sansLogo) el($('logo'), 'span', '', m.titre || m.nom);
+      const autre = !sansLogo && m.titre && simple(m.titre) !== simple(m.nom);
+      $('une').className = autre ? '' : 'court';
+      $('une').children[2].textContent = autre ? m.titre : '';
+      const mots = m.mots || (m.serie ? 'série' : 'film');
+      $('fiche').textContent = mots.charAt(0).toUpperCase() + mots.slice(1) + '\n' +
+        [m.genres.join(', '), m.min && !m.serie ? (m.min < 60 ? m.min + ' min' : Math.floor(m.min / 60) + ' h ' + deux(m.min % 60)) : '', m.note ? String(m.note).replace('.', ',') + ' sur IMDb' : ''].filter(Boolean).join('\u2003');
+      $('points').textContent = '';
+      l.forEach((x, k) => el($('points'), 'i', k === n ? 'vu' : ''));
+      scene.classList.add('contenu');
+    };
+    fond.onload = logo.onload = pret;
+    logo.onerror = () => { sansLogo = true; pret(); };
+    fond.onerror = () => { if (montree === cle && l.length > 1) { l.splice(n, 1); rangUne[a.id] = 0; montree = ''; dessinerUne(); } };
+    fond.src = m.fond; logo.src = m.logo;
+  }
+  function tourner() {
+    clearInterval(tour);
+    tour = setInterval(() => { if (!document.hidden && !action && panneau < 0 && !scene.classList.contains('veille')) dessinerUne(1); }, 10000);
+  }
+
+  /* ---- Veille ---- */
+  let sommeil = 0;
+  function reveilEcran() {
+    clearTimeout(sommeil);
+    sommeil = setTimeout(() => { if (!action && panneau < 0) scene.classList.add('veille'); }, 3 * MIN);
+    if (!scene.classList.contains('veille')) return false;
+    scene.classList.remove('veille');
+    return true;
+  }
 
   /* ---- Service ---- */
   const appeler = (chemin, post) => fetch(SERVICE + chemin, { method: post ? 'POST' : 'GET' }).then(r => r.json());
   function relever() {
     return appeler('/etat').then(e => {
       service = e;
-      if (e.config && (!config || config.faite !== e.config.faite)) {
+      if (e.paquet && e.paquet.n !== PAQUET.n && Date.now() - derniereTouche > 4000 && !action) { location.reload(); return e; }
+      if (e.config && (!config || config.faite !== e.config.faite || !config.icones)) {
         const premiere = !config;
         config = e.config;
         localStorage.revenuConfig = JSON.stringify(config);
-        construireRoue();
-        dessinerLame();
+        construire();
+        dessinerTete();
         if (premiere) chargerMeteo();
-      } else dessinerFin();
+      } else dessinerAvis();
       return e;
-    }, () => { service = null; dessinerFin(); return null; });
+    }, () => { service = null; dessinerAvis(); return null; });
   }
   function chargerMeteo() {
     if (!config) return;
     const m = config.meteo;
-    fetch('https://api.open-meteo.com/v1/forecast?latitude=' + m.lat + '&longitude=' + m.lon + '&hourly=temperature_2m,precipitation&timeformat=unixtime&forecast_days=3')
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=' + m.lat + '&longitude=' + m.lon + '&hourly=temperature_2m,precipitation&daily=sunrise,sunset&timezone=auto&timeformat=unixtime&forecast_days=3')
       .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
-      .then(j => { meteo = j.hourly; erreurMeteo = ''; dessinerLame(); })
+      .then(j => { meteo = j; erreurMeteo = ''; dessinerTete(); })
       .catch(e => { erreurMeteo = 'refusée (' + e.message + ')'; });
   }
 
   /* ---- Agir ---- */
   function lancer(a) {
     localStorage.revenuDernier = a.nom;
+    const e = tuiles[choix];
+    e.style.transform = e.style.transform.replace(/scale\(.*\)/, 'scale(1.3)');
     scene.classList.add('part');
-    appeler('/lancer?' + encodeURIComponent(a.id), true).then(r => {
+    const revenir = () => { scene.classList.remove('part'); placer(); };
+    const m = haut && a.id === '111299001912' && uneDe(a)[rangUne[a.id] || 0];
+    appeler(m ? '/video?' + m.video : '/lancer?' + encodeURIComponent(a.id), true).then(r => {
       if (!r.ok) throw new Error(r.erreur);
-      setTimeout(() => scene.classList.remove('part'), 6000);
+      setTimeout(revenir, 6000);
     }).catch(e => {
-      scene.classList.remove('part');
+      revenir();
       signaler(e.message === 'NotFoundError' ? a.nom + ' n\u2019est pas installé sur cette télé.' : a.nom + ' ne s\u2019ouvre pas (' + e.message + ').');
     });
   }
   function reveiller(ensuite) {
-    const moi = action = { depuis: Date.now(), titre: 'Réveil du PC', phrase: 'Retour pour annuler' };
-    const finir = (t) => { if (action === moi) { action = null; t ? signaler(t) : dessinerFin(); } };
+    const moi = action = { depuis: Date.now(), titre: 'Réveil du PC' };
+    const finir = (t) => { if (action === moi) { action = null; t ? signaler(t) : dessinerAvis(); } };
     appeler('/reveil', true).then(r => {
       if (!r.ok) return finir('Réveil impossible : ' + r.erreur + '.');
       let relance = Date.now();
@@ -276,7 +345,7 @@
           const s = (Date.now() - moi.depuis) / 1000, ok = e && e.pc.etat === 'allumé';
           if (ok && !ensuite) return finir('Le PC est réveillé.');
           if (ok && e.pc.flux) { action = null; return lancer(ensuite); }
-          if (ok) { moi.titre = 'PC allumé'; moi.phrase = 'J\u2019attends Sunshine'; moi.allume = moi.allume || Date.now(); }
+          if (ok) { moi.titre = 'PC allumé, j\u2019attends Sunshine'; moi.allume = moi.allume || Date.now(); }
           if (ok && Date.now() - moi.allume > 40000) return finir('Le PC est allumé, mais Sunshine ne répond pas.');
           if (s > 120) return finir('Le PC n\u2019a pas répondu en 2 min.');
           if (!ok && Date.now() - relance > 15000) { relance = Date.now(); appeler('/reveil', true).catch(() => {}); }
@@ -284,37 +353,45 @@
         });
       })();
     }, () => finir('Le service ne répond pas.'));
-    dessinerFin();
+    dessinerAvis();
   }
   function valider() {
     const a = items[choix];
     if (action || scene.classList.contains('part')) return;
+    if (panneau >= 0) return REGLAGES[panneau][1]();
+    if (a.sorte === 'reglages') return ouvrirPanneau(0);
     if (a.sorte === 'pc') return etatPC() === 'allumé' ? signaler('Le PC est déjà allumé.') : reveiller(null);
-    if (a.sorte === 'reglages') return appeler('/chercher', true).then(relever, () => signaler('Le service ne répond pas.'));
     if (a.flux && etatPC() === 'absent') return reveiller(a);
     lancer(a);
   }
 
-  let repetition = 0;
+  let retourBute = 0, derniereTouche = 0;
+  function aller(dx, dy) {
+    if (panneau >= 0) { if (dy) ouvrirPanneau(Math.max(0, Math.min(REGLAGES.length - 1, panneau + dy))); return; }
+    if (haut) {
+      if (dx) { tourner(); dessinerUne(dx); } else if (dy > 0) { haut = false; dessinerUne(); }
+      return;
+    }
+    if (dy < 0 && choix < COL && scene.classList.contains('contenu')) { haut = true; tourner(); dessinerUne(); return; }
+    let n = choix + dx + dy * COL;
+    if (dy > 0 && n >= items.length && Math.floor(choix / COL) < Math.floor((items.length - 1) / COL)) n = items.length - 1;
+    const bute = n < 0 || n >= items.length || (dx && Math.floor(n / COL) !== Math.floor(choix / COL));
+    clearTimeout(retourBute);
+    if (bute) { placer([dx * 14, dy * 10]); retourBute = setTimeout(placer, 110); return; }
+    choix = n; messageT = 0; tourner();
+    placer();
+  }
   function touche(e) {
     const k = e.keyCode;
-    repetition = e.repeat ? repetition + 1 : 0;
-    if (k === 38 || k === 40) {
-      if (action) return;
-      const n = Math.max(0, Math.min(items.length - 1, choix + (k === 40 ? 1 : -1)));
-      if (n !== choix) { choix = n; messageT = 0; placerRoue(); dessinerFin(); }
-    } else if (k === 37 || k === 39) {
-      const a = items[choix];
-      if (action || a.sorte) return;
-      const pas = repetition > 6 ? 30 : 10, max = Math.floor((axe.t1 - axe.t0) / MIN / 10) * 10;
-      const d = dureeDe(a);
-      const n = k === 39 ? Math.floor(d / 10) * 10 + pas : Math.ceil(d / 10) * 10 - pas;
-      durees[a.nom] = Math.max(10, Math.min(Math.max(10, max), n));
-      dessinerFin();
-    } else if (k === 13) { if (!e.repeat) valider(); }
+    derniereTouche = Date.now();
+    if (reveilEcran()) { e.preventDefault(); return; }
+    if (k >= 37 && k <= 40) { if (!action && !scene.classList.contains('part')) aller(k === 37 ? -1 : k === 39 ? 1 : 0, k === 38 ? -1 : k === 40 ? 1 : 0); }
+    else if (k === 13) { if (!e.repeat) valider(); }
     else if (k === 10009 || k === 27) {
-      if (action) { action = null; dessinerFin(); }
-      else history.back();                    // rend la main à TizenBrew
+      if (action) { action = null; dessinerAvis(); }
+      else if (panneau >= 0) ouvrirPanneau(-1);
+      else if (haut) { haut = false; dessinerUne(); }
+      else { choix = 0; placer(); }                     // ici, c'est l'accueil : Retour ramène en haut
     } else return;
     e.preventDefault();
   }
@@ -324,9 +401,9 @@
     const k = Math.min(innerWidth / 1920, innerHeight / 1080);
     scene.style.transform = k === 1 ? '' : 'scale(' + k + ')';
   }
-  function minute() { dessinerLame(); setTimeout(minute, MIN - Date.now() % MIN + 50); }
+  function minute() { dessinerTete(); setTimeout(minute, MIN - Date.now() % MIN + 50); }
   function veiller() {
-    const pres = items[choix] && (items[choix].flux || items[choix].sorte);
+    const pres = panneau >= 0 || items[choix] && (items[choix].flux || items[choix].sorte);
     const suite = () => setTimeout(veiller, !config || !service ? 1500 : pres ? 4000 : 20000);
     if (document.hidden || action) return suite();
     relever().then(suite);
@@ -336,14 +413,17 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
     scene.classList.remove('part');
-    dessinerLame(); relever(); chargerMeteo();
+    placer(); dessinerTete(); relever(); chargerMeteo(); chargerUne(); reveilEcran();
   });
 
   cadrer();
-  construireRoue();
+  construire();
   minute();
   veiller();
   chargerMeteo();
-  setInterval(chargerMeteo, 20 * MIN);
-  setInterval(() => { if (action) dessinerFin(); else if (messageT && Date.now() > messageT) { messageT = 0; dessinerNote(); } }, 1000);
+  chargerUne();
+  tourner();
+  reveilEcran();
+  setInterval(() => { chargerMeteo(); chargerUne(); }, 20 * MIN);
+  setInterval(() => { if (action || messageT && Date.now() > messageT) { if (!action) messageT = 0; dessinerAvis(); } }, 1000);
 })();

@@ -2,8 +2,10 @@
 
 Module d'application TizenBrew : un accueil plein écran pour une télé Samsung (Tizen 5.0, Chromium 63).
 
-Haut/bas choisit quoi regarder, gauche/droite choisit combien de temps. Une lame d'acier va de maintenant au réveil et prend les couleurs de revenu (paille, bronze, pourpre, bleu) à mesure que la nuit raccourcit.
+Les applis en grandes tuiles, l'heure, la météo et le prochain cours, devant une dune dont la lumière suit le soleil. Quand une appli lancée se ferme, l'accueil revient tout seul.
 
 Le module ne contient aucune donnée personnelle. À la première ouverture, son service cherche sur le réseau local une machine qui répond à `http://<machine>:8790/revenu.json`, puis garde la réponse sur la télé.
 
-Police : Saira Semi Condensed (SIL OFL, voir `app/polices/OFL.txt`). Météo : Open-Meteo.
+Les icônes des applis ne sont pas dans le module : elles viennent aussi de cette machine.
+
+Police : Figtree (SIL OFL, voir `app/polices/OFL.txt`). Météo : Open-Meteo.

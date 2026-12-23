@@ -1,0 +1,12 @@
+{
+  "name": "revenu-tv",
+  "version": "0.1.0",
+  "description": "Un accueil pour la télé du salon : la soirée posée sur une lame d'acier.",
+  "packageType": "app",
+  "appName": "Revenu",
+  "appPath": "app/index.html",
+  "serviceFile": "service/service.js",
+  "keys": [],
+  "license": "MIT",
+  "files": ["app", "service"]
+}
